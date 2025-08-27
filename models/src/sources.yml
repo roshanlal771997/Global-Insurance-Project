@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: insurance_raw
+    database: INSURANCE_RAW
+    schema: RAW
+    tables:
+      - name: policies
+      - name: claims
+      - name: brokers
+      - name: customers

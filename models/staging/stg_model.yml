@@ -1,0 +1,175 @@
+version: 2
+
+models:
+  - name: stg_policy
+    description: "Cleaned staging table for insurance policies"
+    columns:
+      - name: policy_key
+        description: "System-generated unique identifier for the policy"
+        tests:
+          - not_null
+          - unique
+
+      - name: policy_number
+        description: "Business-facing policy number"
+        tests:
+          - not_null
+          - unique   # ensures no duplicate policy numbers
+
+      - name: effective_date
+        description: "Policy effective start date"
+        tests:
+          - not_null
+
+      - name: expiry_date
+        description: "Policy expiry date"
+        tests: []
+
+      - name: premium_amount
+        description: "Total premium amount for the policy"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+             arguments:
+              expression: ">= 0"
+
+      - name: broker_id
+        description: "Associated broker identifier"
+        tests:
+          - not_null
+
+      - name: customer_id
+        description: "Associated customer identifier"
+        tests:
+          - not_null
+
+      - name: load_ts
+        description: "Timestamp when policy record was loaded"
+        tests:
+          - not_null
+
+    tests:
+      # Composite uniqueness: policy_key + policy_number
+      - dbt_utils.unique_combination_of_columns:
+         arguments:
+          combination_of_columns:
+            - policy_key
+            - policy_number
+
+      # Business Rule: expiry_date must be >= effective_date
+      - dbt_utils.expression_is_true:
+         arguments:
+          expression: "EXPIRY_DATE >= EFFECTIVE_DATE"
+
+  - name: stg_claim
+    description: "Cleaned staging table for insurance claims"
+    columns:
+      - name: claim_id
+        description: "System-generated unique identifier for claim"
+        tests:
+          - not_null
+          - unique   # ensures no duplicate claim_id
+
+      - name: claim_number
+        description: "Business-facing claim number"
+        tests:
+          - not_null
+          # sometimes claim_number is the real business key
+          - unique
+          #Late arriving records
+
+      - name: loss_date
+        description: "Date of loss for the claim"
+        tests:
+          - not_null
+
+      - name: settlement_date
+        description: "Date when the claim was settled"
+        tests: []
+
+      - name: claim_amount
+        description: "Total claim amount"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+             arguments:
+              expression: ">= 0"   # must be non-negative
+
+      - name: policy_id
+        description: "Associated policy identifier"
+        tests:
+          - not_null
+
+      - name: broker_id
+        description: "Associated broker identifier"
+        tests:
+          - not_null
+
+      - name: customer_id
+        description: "Associated customer identifier"
+        tests:
+          - not_null
+
+      - name: load_ts
+        description: "Timestamp when claim was loaded"
+        tests:
+          - not_null
+
+    tests:
+      # Check for duplicate claim records based on both claim_id and claim_number
+      - dbt_utils.unique_combination_of_columns:
+         arguments:
+          combination_of_columns:
+            - claim_id
+            - claim_number
+      - dbt_utils.expression_is_true:
+         arguments:
+          expression: "NOT (LOSS_DATE < CURRENT_DATE AND CAST(LOAD_TS AS DATE) = CURRENT_DATE)"
+
+      # Business Rule: settlement_date must be after or equal to loss_date
+      - dbt_utils.expression_is_true:
+         arguments:
+          expression: "settlement_date >= loss_date"
+
+  - name: stg_customer
+    description: "Cleaned staging table for insurance customers"
+    columns:
+      - name: customer_id
+        description: "Unique identifier for each customer"
+        tests:
+          - not_null
+          - unique   # ensures no duplicate customers by ID
+
+      - name: first_name
+        description: "Customer first name"
+        tests: []
+
+      - name: last_name
+        description: "Customer last name"
+        tests: []
+
+      - name: load_ts
+        description: "Timestamp when customer record was loaded"
+        tests:
+          - not_null
+
+    tests:
+      # Composite uniqueness check: prevents duplicates based on natural keys
+      - dbt_utils.unique_combination_of_columns:
+         arguments:
+          combination_of_columns:
+            - first_name
+            - last_name
+
+  - name: stg_broker
+    description: "Cleaned staging table for brokers"
+    columns:
+      - name: broker_id
+        description: "Unique identifier for each broker"
+        tests:
+          - not_null
+          - unique
+      - name: broker_name
+        description: "Name of the broker"
+        tests:
+          - not_null

@@ -1,0 +1,37 @@
+name: 'global_insurance_dwh'
+version: '1.0.0'
+
+profile: 'global_insurance_dwh'
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+# --- Model Configuration ---
+models:
+  global_insurance_dwh:
+    +materialized: table
+
+    staging:
+      +schema: stg
+      +database: INSURANCE_DWH 
+      +materialized: incremental 
+
+    target:
+      +schema: dbo
+      +materialized: table
+
+    report:
+      +schema: rpt
+      +materialized: table
+
+    metadata:
+      +schema: lcf
+      +materialized: table
