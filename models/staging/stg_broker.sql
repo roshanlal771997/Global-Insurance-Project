@@ -3,7 +3,11 @@
     schema='stg',
     unique_key='broker_id',
     incremental_strategy='merge',
-    post_hook="{{ update_highwatermark('stg_broker', 'brokers', 'created_at') }}"
+    pre_hook=[ "{{ auditlog_pre('stg_broker') }}" ],
+    post_hook = [
+      "{{ auditlog_post('stg_broker') }}",
+      "{{ update_highwatermark('stg_broker', 'brokers', 'last_modified_at') }}"
+    ]
 ) }}
 
 WITH highwatermark AS (
@@ -19,24 +23,19 @@ ranked_brokers AS (
         b.email,
         b.phone,
         b.region,
-        CAST(b.created_at AS timestamp) AS load_ts,
+        CAST(b.created_at AS TIMESTAMP_NTZ) AS load_ts,
+        CAST(b.last_modified_at AS TIMESTAMP_NTZ) AS source_updated_at ,
         ROW_NUMBER() OVER (
             PARTITION BY b.broker_id
-            ORDER BY b.created_at DESC
+            ORDER BY b.last_modified_at DESC
         ) AS rn
     FROM {{ source('insurance_raw','brokers') }} b
     JOIN highwatermark h
-      ON b.created_at >= h.start_date
+      ON b.LAST_MODIFIED_AT  >= h.start_date
 ),
 
 deduped AS (
-    SELECT
-        broker_id,
-        broker_name,
-        email,
-        phone,
-        region,
-        load_ts
+    SELECT *
     FROM ranked_brokers
     WHERE rn = 1
 )
@@ -48,36 +47,35 @@ SELECT
     d.phone,
     d.region,
     d.load_ts,
+    d.source_updated_at, 
 
-    -- InsertDate: always set once
-    {% if is_incremental() %}
-        COALESCE(existing.InsertDate, CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ) AS InsertDate,
-    {% else %}
-        CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ AS InsertDate,
-    {% endif %}
+    -- InsertDate: set only for new rows
+    CASE
+        WHEN existing.broker_id IS NULL THEN CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ
+        ELSE existing.InsertDate
+    END AS InsertDate,
 
-    -- ActionDate: update only if values change
-    {% if is_incremental() %}
-        CASE
-            WHEN existing.ActionDate IS NULL THEN CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ
-            WHEN existing.ActionDate IS NOT NULL
-             AND (
-                d.broker_name <> existing.broker_name
-                OR d.email   <> existing.email
-                OR d.phone   <> existing.phone
-                OR d.region  <> existing.region
-                OR d.load_ts <> existing.load_ts
-             )
-            THEN CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ
-            ELSE existing.ActionDate
-        END AS ActionDate
-    {% else %}
-        CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ AS ActionDate
-    {% endif %}
+    -- ActionDate: set only if new or changed
+    CASE
+        WHEN existing.broker_id IS NULL
+             OR d.broker_name <> existing.broker_name
+             OR d.email <> existing.email
+             OR d.phone <> existing.phone
+             OR d.region <> existing.region
+        THEN CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ
+        ELSE existing.ActionDate
+    END AS ActionDate,
+
+    -- Action: 'I' for inserted, 'U' for updated, NULL if no change
+    CASE
+        WHEN existing.broker_id IS NULL THEN 'I'
+        WHEN d.broker_name <> existing.broker_name
+             OR d.email <> existing.email
+             OR d.phone <> existing.phone
+             OR d.region <> existing.region THEN 'U'
+        ELSE NULL
+    END AS ActionType
 
 FROM deduped d
-
-{% if is_incremental() %}
 LEFT JOIN {{ this }} existing
     ON d.broker_id = existing.broker_id
-{% endif %}

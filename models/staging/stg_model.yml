@@ -5,10 +5,10 @@ models:
     description: "Cleaned staging table for insurance policies"
     columns:
       - name: policy_key
-        description: "System-generated unique identifier for the policy"
+        description: "duplicate checks for the policy"
         tests:
-          - not_null
-          - unique
+          - duplicates:
+              column_name: policy_key
 
       - name: policy_number
         description: "Business-facing policy number"
@@ -173,3 +173,24 @@ models:
         description: "Name of the broker"
         tests:
           - not_null
+    tests:
+      - source_vs_target:
+          arguments:
+            source_name: insurance_raw
+            source_table: brokers
+            source_key: broker_id
+            target_key: broker_id
+
+      - source_to_target_range:
+          arguments:
+            source_table: "insurance_raw.raw.brokers"
+            source_key: "broker_id"
+            source_timestamp: "last_modified_at"
+            auditlog_table: "lcf.AuditLog"
+            target_key: "broker_id"
+
+      - validate_hwm: 
+          arguments:
+            source_table: "insurance_raw.raw.brokers"
+            source_timestamp: "last_modified_at"
+            auditlog_table: "lcf.AuditLog"

@@ -35,3 +35,7 @@ models:
     metadata:
       +schema: lcf
       +materialized: table
+
+on-run-end:
+  - "{% if execute and (flags.WHICH == 'test') %}{{ log_test_results(results) }}{% endif %}"
+

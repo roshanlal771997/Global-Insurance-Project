@@ -3,7 +3,11 @@
     schema='stg',
     unique_key='customer_id',
     incremental_strategy='merge',
-    post_hook="{{ update_highwatermark('stg_customer', 'customers', 'created_at') }}"
+    pre_hook=[ "{{ auditlog_pre('stg_customer') }}" ],
+    post_hook = [
+      "{{ auditlog_post('stg_customer') }}",
+      "{{ update_highwatermark('stg_customer', 'customers', 'last_modified_at') }}"
+    ]
 ) }}
 
 WITH highwatermark AS (
@@ -24,29 +28,20 @@ ranked_customers AS (
         c.address,
         c.city,
         c.country,
-        CAST(c.created_at AS timestamp) AS load_ts,
+        CAST(c.created_at AS TIMESTAMP_NTZ)       AS load_ts,
+        CAST(c.last_modified_at AS TIMESTAMP_NTZ) AS source_updated_at,
+
         ROW_NUMBER() OVER (
             PARTITION BY c.customer_id
-            ORDER BY c.created_at DESC
+            ORDER BY c.last_modified_at DESC
         ) AS rn
     FROM {{ source('insurance_raw','customers') }} c
     JOIN highwatermark h
-      ON c.created_at >= h.start_date  
+      ON c.last_modified_at >= h.start_date  
 ),
 
 deduped AS (
-    SELECT
-        customer_id,
-        first_name,
-        last_name,
-        date_of_birth,
-        gender,
-        email,
-        phone,
-        address,
-        city,
-        country,
-        load_ts
+    SELECT *
     FROM ranked_customers
     WHERE rn = 1
 )
@@ -63,42 +58,46 @@ SELECT
     d.city,
     d.country,
     d.load_ts,
+    d.source_updated_at,
 
-    -- InsertDate: always set once
-    {% if is_incremental() %}
-        COALESCE(existing.InsertDate, CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ ) AS InsertDate,
-    {% else %}
-        CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ  AS InsertDate,
-    {% endif %}
+    -- InsertDate: set only for new rows
+    CASE
+        WHEN existing.customer_id IS NULL THEN CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ
+        ELSE existing.InsertDate
+    END AS InsertDate,
 
-    -- ActionDate: update only if values change
-    {% if is_incremental() %}
-        CASE 
-            WHEN existing.ActionDate IS NULL  -- new record
-            THEN CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ 
+    -- ActionDate: set only if new or changed
+    CASE
+        WHEN existing.customer_id IS NULL
+             OR d.first_name     <> existing.first_name
+             OR d.last_name      <> existing.last_name
+             OR d.date_of_birth  <> existing.date_of_birth
+             OR d.gender         <> existing.gender
+             OR d.email          <> existing.email
+             OR d.phone          <> existing.phone
+             OR d.address        <> existing.address
+             OR d.city           <> existing.city
+             OR d.country        <> existing.country
+        THEN CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ
+        ELSE existing.ActionDate
+    END AS ActionDate,
 
-            WHEN existing.ActionDate IS NOT NULL
-             AND (
-                d.first_name     <> existing.first_name
-                OR d.last_name   <> existing.last_name
-                OR d.date_of_birth <> existing.date_of_birth
-                OR d.gender      <> existing.gender
-                OR d.email       <> existing.email
-                OR d.phone       <> existing.phone
-                OR d.address     <> existing.address
-                OR d.city        <> existing.city
-                OR d.country     <> existing.country
-             )
-            THEN CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ 
-            ELSE existing.ActionDate
-        END AS ActionDate
-    {% else %}
-        CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ  AS ActionDate
-    {% endif %}
+    -- ActionType: 'I' for inserted, 'U' for updated, NULL if unchanged
+    CASE
+        WHEN existing.customer_id IS NULL THEN 'I'
+        WHEN d.first_name     <> existing.first_name
+          OR d.last_name      <> existing.last_name
+          OR d.date_of_birth  <> existing.date_of_birth
+          OR d.gender         <> existing.gender
+          OR d.email          <> existing.email
+          OR d.phone          <> existing.phone
+          OR d.address        <> existing.address
+          OR d.city           <> existing.city
+          OR d.country        <> existing.country
+        THEN 'U'
+        ELSE NULL
+    END AS ActionType
 
 FROM deduped d
-
-{% if is_incremental() %}
 LEFT JOIN {{ this }} existing
     ON d.customer_id = existing.customer_id
-{% endif %}
