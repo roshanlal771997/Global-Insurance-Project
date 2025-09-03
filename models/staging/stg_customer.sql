@@ -82,7 +82,7 @@ SELECT
         ELSE existing.ActionDate
     END AS ActionDate,
 
-    -- ActionType: 'I' for inserted, 'U' for updated, NULL if unchanged
+    -- ActionType: 'I' for inserted, 'U' for updated
     CASE
         WHEN existing.customer_id IS NULL THEN 'I'
         WHEN d.first_name     <> existing.first_name
@@ -95,7 +95,7 @@ SELECT
           OR d.city           <> existing.city
           OR d.country        <> existing.country
         THEN 'U'
-        ELSE NULL
+        ELSE 'I'
     END AS ActionType
 
 FROM deduped d

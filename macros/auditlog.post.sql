@@ -2,7 +2,7 @@
 
 -- 🟢 auditlog_post started for model: {{ model_name }}
 
--- Get LoadStartTime of current run from AuditLog
+-- Get the most recent LoadStartTime of current run from AuditLog
 {% set load_start_query %}
     SELECT LoadStartTime
     FROM lcf.AuditLog
@@ -14,7 +14,7 @@
 
 {% set load_start_result = run_query(load_start_query) %}
 
-{% if load_start_result and load_start_result.columns[0].values()[0] is not none %}
+{% if load_start_result and load_start_result.columns|length > 0 and load_start_result.columns[0].values()[0] is not none %}
     {% set load_start_time = load_start_result.columns[0].values()[0] %}
 {% else %}
     {% set load_start_time = '1900-01-01 00:00:00.000' %}
@@ -37,7 +37,7 @@
     {% set hwm_end   = '9999-12-31 23:59:59.999' %}
 {% endif %}
 
--- Count total records from source within HighWatermark date range
+-- Count total records from model within HighWatermark date range
 {% set total_count_query %}
     SELECT COUNT(*) AS cnt
     FROM {{ this }}
@@ -45,33 +45,35 @@
                          AND TO_TIMESTAMP_NTZ('{{ hwm_end }}')
 {% endset %}
 
--- Count inserted records in this run
+-- Count inserted records (ActionType = 'I') since this run started
 {% set inserted_count_query %}
     SELECT COUNT(*) AS cnt
     FROM {{ this }}
     WHERE ActionType = 'I' 
-      AND InsertDate > TO_TIMESTAMP_NTZ('{{ load_start_time }}')
+      AND InsertDate >= TO_TIMESTAMP_NTZ('{{ load_start_time }}')
 {% endset %}
 
--- Count updated records in this run
+-- Count updated records (ActionType = 'U') since this run started
 {% set updated_count_query %}
     SELECT COUNT(*) AS cnt
     FROM {{ this }}
     WHERE ActionType = 'U' 
-      AND InsertDate > TO_TIMESTAMP_NTZ('{{ load_start_time }}')
+      AND ActionDate >= TO_TIMESTAMP_NTZ('{{ load_start_time }}')
 {% endset %}
 
+-- Run the queries
 {% set total_result    = run_query(total_count_query) %}
 {% set inserted_result = run_query(inserted_count_query) %}
 {% set updated_result  = run_query(updated_count_query) %}
 
-{% set total_count    = total_result.columns[0].values()[0] | int if total_result else 0 %}
-{% set inserted_count = inserted_result.columns[0].values()[0] | int if inserted_result else 0 %}
-{% set updated_count  = updated_result.columns[0].values()[0] | int if updated_result else 0 %}
+-- Safely extract counts
+{% set total_count    = total_result.columns[0].values()[0] | int if total_result and total_result.columns|length > 0 else 0 %}
+{% set inserted_count = inserted_result.columns[0].values()[0] | int if inserted_result and inserted_result.columns|length > 0 else 0 %}
+{% set updated_count  = updated_result.columns[0].values()[0] | int if updated_result and updated_result.columns|length > 0 else 0 %}
 
 -- 🟢 Counts for {{ model_name }}: Total={{ total_count }}, Inserted={{ inserted_count }}, Updated={{ updated_count }}
 
--- Update AuditLog row
+-- Update AuditLog safely
 UPDATE lcf.AuditLog
 SET
     LoadEndTime     = CONVERT_TIMEZONE('Asia/Kolkata', CURRENT_TIMESTAMP())::TIMESTAMP_NTZ,
@@ -82,7 +84,13 @@ SET
     Status          = 'Completed',
     Error           = NULL
 WHERE TableName = '{{ model_name }}'
-  AND Status = 'In Progress';
+  AND Status = 'In Progress'
+  AND LoadStartTime = (
+      SELECT MAX(LoadStartTime)
+      FROM lcf.AuditLog
+      WHERE TableName = '{{ model_name }}'
+        AND Status = 'In Progress'
+  );
 
 -- 🟢 auditlog_post completed for model: {{ model_name }}
 

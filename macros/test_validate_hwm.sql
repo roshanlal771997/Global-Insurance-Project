@@ -21,10 +21,10 @@
         SELECT 
             CASE 
                 WHEN hwm.End_Date <> '9999-12-31 00:00:00.000' 
-                    THEN '❌ Highwatermark End_Date (' || CAST(lr.EndDate AS STRING) || ') is not 9999-12-31 00:00:00.000'
+                    THEN '❌ Highwatermark End_Date (' || CAST(hwm.End_Date AS STRING) || ') is not equal to 9999-12-31 00:00:00.000'
                 WHEN hwm.start_Date < lr.StartDate
-                    THEN '❌ Highwater mark StartDate (' || CAST(lr.StartDate AS STRING) 
-                         || ' is less than previous run Highwatermark StartDate (' || CAST(src.max_src_date AS STRING) || ')'
+                    THEN '❌ Highwater mark StartDate (' || CAST(hwm.Start_Date AS STRING) 
+                         || ') is less than previous run Highwatermark StartDate (' || CAST(lr.StartDate  AS STRING) || ')'
                 WHEN src.max_src_date = hwm.Start_Date 
                     AND hwm.End_Date = '9999-12-31 00:00:00.000'
                     THEN '✅ Max({{ source_timestamp }}) = ' || CAST(src.max_src_date AS STRING) 

@@ -1,6 +1,6 @@
 {% macro auditlog_pre(model_name) %}
 
--- 1️⃣ Create AuditLog table if not exists
+-- Create AuditLog table if not exists
 CREATE TABLE IF NOT EXISTS lcf.AuditLog (
     AuditLogId NUMBER PRIMARY KEY,
     TableName VARCHAR(256),
@@ -17,10 +17,10 @@ CREATE TABLE IF NOT EXISTS lcf.AuditLog (
     LoadedBy VARCHAR(256) DEFAULT CURRENT_USER()
 );
 
--- 2️⃣ Create sequence if not exists
+-- Create sequence if not exists
 CREATE SEQUENCE IF NOT EXISTS lcf.AuditLogSeq START WITH 1 INCREMENT BY 1;
 
--- 3️⃣ Check if model is already running
+-- Check if model is already running
 {% set in_progress_query %}
     SELECT COUNT(*) AS cnt
     FROM lcf.AuditLog
@@ -32,7 +32,7 @@ CREATE SEQUENCE IF NOT EXISTS lcf.AuditLogSeq START WITH 1 INCREMENT BY 1;
     {% do exceptions.raise_compiler_error("Model '{{ model_name }}' is already in progress. Aborting run.") %}
 {% endif %}
 
--- 4️⃣ Get HighWaterMark values safely
+-- Get HighWaterMark values safely
 {% set hwm_query %}
     SELECT start_date AS start_date,
            end_date AS end_date
@@ -49,7 +49,7 @@ CREATE SEQUENCE IF NOT EXISTS lcf.AuditLogSeq START WITH 1 INCREMENT BY 1;
     {% set end_date   = current_timestamp() %}
 {% endif %}
 
--- 5️⃣ Insert 'In Progress' row with sequence-generated AuditLogId
+-- Insert 'In Progress' row with sequence-generated AuditLogId
 INSERT INTO lcf.AuditLog (
     AuditLogId, TableName, StartDate, EndDate, LoadStartTime, Status, LoadedBy
 )

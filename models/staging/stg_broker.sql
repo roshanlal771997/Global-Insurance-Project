@@ -31,7 +31,7 @@ ranked_brokers AS (
         ) AS rn
     FROM {{ source('insurance_raw','brokers') }} b
     JOIN highwatermark h
-      ON b.LAST_MODIFIED_AT  >= h.start_date
+      ON b.last_modified_at  >= h.start_date
 ),
 
 deduped AS (
@@ -66,14 +66,14 @@ SELECT
         ELSE existing.ActionDate
     END AS ActionDate,
 
-    -- Action: 'I' for inserted, 'U' for updated, NULL if no change
+    -- Action: 'I' for inserted, 'U' for updated
     CASE
         WHEN existing.broker_id IS NULL THEN 'I'
         WHEN d.broker_name <> existing.broker_name
              OR d.email <> existing.email
              OR d.phone <> existing.phone
              OR d.region <> existing.region THEN 'U'
-        ELSE NULL
+        ELSE 'I'
     END AS ActionType
 
 FROM deduped d

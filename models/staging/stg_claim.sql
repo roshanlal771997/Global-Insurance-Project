@@ -76,7 +76,7 @@ SELECT
         ELSE existing.ActionDate
     END AS ActionDate,
 
-    -- ActionType: 'I' for inserted, 'U' for updated, NULL if unchanged
+    -- ActionType: 'I' for inserted, 'U' for updated
     CASE
         WHEN existing.claim_id IS NULL THEN 'I'
         WHEN d.claim_number    <> existing.claim_number
@@ -87,7 +87,7 @@ SELECT
           OR d.broker_id       <> existing.broker_id
           OR d.customer_id     <> existing.customer_id
         THEN 'U'
-        ELSE NULL
+        ELSE 'I'
     END AS ActionType
 
 FROM deduped d
